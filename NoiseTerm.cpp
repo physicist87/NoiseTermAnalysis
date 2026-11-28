@@ -86,6 +86,11 @@ void NoiseTerm::Loop()
       FillHisto(h_NPV[nidx],NPV_, evtWeight);
       FillHisto(h_Mu[8],mu, evtWeight);
       FillHisto(h_NPV[8],NPV_, evtWeight);
+      // v9: AK4 PUPPI jets used for the random cone veto (same list for all eta bins)
+      if (hasJetPuppi_) {
+         SetPuppiJetsForVeto();
+         FillHisto(h_NVetoJets, (double)vetoJetEta_.size(), evtWeight);
+      }
       // v9: definition check of the CHS modes, unweighted PF counts per (pf_type, vertex class)
       if (hasVtx_) {
          const unsigned int npf = std::min(pf_type->size(), pf_vtxIdx->size());
@@ -252,6 +257,24 @@ void NoiseTerm::Loop()
          // PF-type / HCAL-depth decomposition (Mikko stages 2-4); same JEC factors as the total.
          FillPFTypeHistos(i, nidx, v_rcinfo.at(i), jec_rc1, jec_rc2, evtWeight);
          FillPFTypeHistos(i, 8,    v_rcinfo.at(i), jec_rc1, jec_rc2, evtWeight);
+
+         // v9: AK4 PUPPI jet veto. Everything above is before the veto; "JV" histograms after it.
+         if (hasJetPuppi_) {
+            const bool vetoed = IsNearPuppiJet(v_rc1jet_eta.at(i), v_rc1jet_phi.at(i))
+                             || IsNearPuppiJet(v_rc2jet_eta.at(i), v_rc2jet_phi.at(i));
+            const int slots[2] = {nidx, 8};
+            for (int is = 0; is < 2; ++is) {
+               const int sl = slots[is];
+               FillHisto(h_JVCount[i][sl], 1., evtWeight);
+               if (vetoed) continue;
+               FillHisto(h_JVCount[i][sl], 2., evtWeight);
+               FillHisto(h_Noise_Diff_JV[i][sl], diff_, evtWeight);
+               FillHisto(h_RC1_pt_JV[i][sl], v_rc1jet_pt.at(i)*jec_rc1, evtWeight);
+               FillHisto(h_RC2_pt_JV[i][sl], v_rc2jet_pt.at(i)*jec_rc2, evtWeight);
+               FillHisto(h_mu_JV[i][sl], mu, evtWeight);
+               FillJetVetoHistos(i, sl, v_rcinfo.at(i), jec_rc1, jec_rc2, evtWeight);
+            }
+         }
       }
 
       //cout << "genjet_pt->size() " << genjet_pt->size() << endl;
@@ -312,6 +335,11 @@ void NoiseTerm::DeclareDefHistos()
 
    }
    // v9: booked only when the input has the branch, so v8-style inputs give the v8 file content
+   if (hasJetPuppi_) {
+      h_JetPuppi_ptCorr = new TH1D("h_JetPuppi_ptCorr", "AK4 PUPPI jets; corrected p_{T} (GeV)", 500, 0, 250);   h_JetPuppi_ptCorr->Sumw2();
+      h_JetPuppi_jec = new TH1D("h_JetPuppi_jec", "AK4 PUPPI jets; L2L3(+residual) factor (-1 = not available)", 700, -2, 5);   h_JetPuppi_jec->Sumw2();
+      h_NVetoJets = new TH1D("h_NVetoJets", Form("AK4 PUPPI jets with corrected p_{T} > %.0f GeV; number of jets", kJetVetoPt), 50, 0, 50);   h_NVetoJets->Sumw2();
+   }
    if (hasVtx_) {
       h2_PFTypeVsVtx = new TH2D("h2_PFTypeVsVtx", "PF candidates; pf_type; vertex class (0: pf_vtxIdx = -1, 1: = 0, 2: >= 1)", 8, -0.5, 7.5, 3, -0.5, 2.5);
    }
@@ -398,6 +426,7 @@ void NoiseTerm::DeclareHistos(int index)
       h_RC_Eta1vsEta2[index][i] = new TH2D(Form("h_RC_Eta1vsEta2_%d",i+1),Form("Dist. #eta of RC1 vs RC2 (%s)", npustr.Data()),1,-5.2,5.2,1,-5.2,5.2); h_RC_Eta1vsEta2[index][i]->Sumw2();
       h_Noise_DiffvsRCpt1[index][i] = new TH2D(Form("h_Noise_DiffvsRCpt1_%d",i+1),Form("Noise Term vs  (%s); p_{T} RC1 - p_{T} RC2; p_{T} RC1", npustr.Data()),1000,-50,50,400, -200, 200); h_Noise_DiffvsRCpt1[index][i]->Sumw2();
       BookPFTypeHistos(index, i, npustr);
+      if (hasJetPuppi_) BookJetVetoHistos(index, i, npustr);
       h_Noise_DiffvsRCpt2[index][i] = new TH2D(Form("h_Noise_DiffvsRCpt2_%d",i+1),Form("Noise Term vs  (%s); p_{T} RC1 - p_{T} RC2; p_{T} RC2", npustr.Data()),1000,-50,50,400, -200, 200); h_Noise_DiffvsRCpt2[index][i]->Sumw2();
    }
 }
@@ -540,6 +569,85 @@ void NoiseTerm::FillPFTypeHistos(int ieta, int islot, const RandCone &rc, double
    }
    if (rc.nHad1 > 0) FillHisto(h_DepthFracMean[ieta][islot], rc.depFrac1 / rc.nHad1, w);
    if (rc.nHad2 > 0) FillHisto(h_DepthFracMean[ieta][islot], rc.depFrac2 / rc.nHad2, w);
+}
+
+void NoiseTerm::BookJetVetoHistos(int index, int i, const TString &npustr)
+{
+   const TString jvstr = Form("AK4 PUPPI jet veto p_{T} > %.0f GeV, #DeltaR < %.1f", kJetVetoPt, kJetVetoDR);
+   h_JVCount[index][i] = new TH1D(Form("h_JVCount_%d", i+1), Form("weighted cone pairs: all, kept after %s (%s)", jvstr.Data(), npustr.Data()), 2, 0.5, 2.5);
+   h_JVCount[index][i]->Sumw2();
+   h_JVCount[index][i]->GetXaxis()->SetBinLabel(1, "all");
+   h_JVCount[index][i]->GetXaxis()->SetBinLabel(2, "kept");
+   h_Noise_Diff_JV[index][i] = new TH1D(Form("h_Noise_Diff_JV_%d", i+1), Form("h_Noise_Diff after jet veto (%s);pT RC1 - pT RC2", npustr.Data()), 10000, -50, 50);
+   h_Noise_Diff_JV[index][i]->Sumw2();
+   h_RC1_pt_JV[index][i] = new TH1D(Form("h_RC1_pt_JV_%d", i+1), Form("pT of RC1 after jet veto (%s); pT", npustr.Data()), 40000, -200, 200);
+   h_RC1_pt_JV[index][i]->Sumw2();
+   h_RC2_pt_JV[index][i] = new TH1D(Form("h_RC2_pt_JV_%d", i+1), Form("pT of RC2 after jet veto (%s); pT", npustr.Data()), 40000, -200, 200);
+   h_RC2_pt_JV[index][i]->Sumw2();
+   h_mu_JV[index][i] = new TH1D(Form("h_mu_JV_%d", i+1), Form("Dist. mu after jet veto (%s); pile up", npustr.Data()), 1000, 0, 100);
+   h_mu_JV[index][i]->Sumw2();
+   for (int m = 0; m < nMode_; ++m) {
+      for (int g = 0; g <= kNGrp; ++g) {
+         h_dPT_grpJV[index][i][g][m] = new TH1D(Form("h_d%sJV_%s_%d", kMName[m], kGrpName[g], i+1),
+            Form("dPT RC1-RC2 %s %s after jet veto (%s); dPT", kMName[m], kGrpName[g], npustr.Data()), 1000, -50, 50);
+         h_dPT_grpJV[index][i][g][m]->Sumw2();
+      }
+      h_ET_JV[index][i][m] = new TH1D(Form("h_ET%sJV_ALL_%d", kMName[m], i+1),
+         Form("cone ET %s ALL after jet veto (%s); ET", kMName[m], npustr.Data()), 500, 0, 50);
+      h_ET_JV[index][i][m]->Sumw2();
+      h_dPT_noJEC_JV[index][i][m] = new TH1D(Form("h_dNoJEC%sJV_ALL_%d", kMName[m], i+1),
+         Form("dPT RC1-RC2 %s ALL, no JEC, after jet veto (%s); dPT", kMName[m], npustr.Data()), 1000, -50, 50);
+      h_dPT_noJEC_JV[index][i][m]->Sumw2();
+      h_ET_noJEC_JV[index][i][m] = new TH1D(Form("h_ETNoJEC%sJV_ALL_%d", kMName[m], i+1),
+         Form("cone ET %s ALL, no JEC, after jet veto (%s); ET", kMName[m], npustr.Data()), 500, 0, 50);
+      h_ET_noJEC_JV[index][i][m]->Sumw2();
+   }
+}
+
+void NoiseTerm::FillJetVetoHistos(int ieta, int islot, const RandCone &rc, double jec1, double jec2, double w)
+{
+   for (int m = 0; m < nMode_; ++m) {
+      const double *g1, *g2, *d1, *d2;
+      ModeSums(rc, m, g1, g2, d1, d2);
+      double s1 = 0., s2 = 0., u1 = 0., u2 = 0.;
+      for (int g = 0; g < kNGrp; ++g) {
+         const double x1 = g1[g] * jec1, x2 = g2[g] * jec2;
+         FillHisto(h_dPT_grpJV[ieta][islot][g][m], x1 - x2, w);
+         s1 += x1;  s2 += x2;
+         u1 += g1[g];  u2 += g2[g];
+      }
+      FillHisto(h_dPT_grpJV[ieta][islot][kNGrp][m], s1 - s2, w);
+      FillHisto(h_ET_JV[ieta][islot][m], s1, w);
+      FillHisto(h_ET_JV[ieta][islot][m], s2, w);
+      FillHisto(h_dPT_noJEC_JV[ieta][islot][m], u1 - u2, w);
+      FillHisto(h_ET_noJEC_JV[ieta][islot][m], u1, w);
+      FillHisto(h_ET_noJEC_JV[ieta][islot][m], u2, w);
+   }
+}
+
+void NoiseTerm::SetPuppiJetsForVeto()
+{
+   vetoJetEta_.clear();
+   vetoJetPhi_.clear();
+   const unsigned int nj = std::min(jetpuppi_pt->size(), std::min(jetpuppi_eta->size(), jetpuppi_phi->size()));
+   for (unsigned int j = 0; j < nj; ++j) {
+      const double jec = (j < jetpuppi_jec->size()) ? jetpuppi_jec->at(j) : -1.;
+      // jec = -1 means the ntuple had no JEC; fall back to the raw pT
+      const double ptCorr = (jec > 0.) ? jetpuppi_pt->at(j) * jec : jetpuppi_pt->at(j);
+      FillHisto(h_JetPuppi_ptCorr, ptCorr, evtWeight);
+      FillHisto(h_JetPuppi_jec, jec, evtWeight);
+      if (ptCorr <= kJetVetoPt) continue;
+      vetoJetEta_.push_back(jetpuppi_eta->at(j));
+      vetoJetPhi_.push_back(jetpuppi_phi->at(j));
+   }
+}
+
+bool NoiseTerm::IsNearPuppiJet(double eta, double phi)
+{
+   for (unsigned int j = 0; j < vetoJetEta_.size(); ++j) {
+      if (getdR(eta, vetoJetEta_[j], phi, vetoJetPhi_[j]) < kJetVetoDR) return true;
+   }
+   return false;
 }
 
 void NoiseTerm::End()

@@ -46,6 +46,10 @@ static const int kNPair  = 10;     // 2D correlation pairs: (CH,NH) (CH,PH) (NH,
 // Mode 3 needs the pf_vtxIdx branch and is booked/filled only when the input tree has it.
 static const int kNMode   = 4;
 static const int kNModeV8 = 3;     // modes available without pf_vtxIdx
+// v9: AK4 PUPPI jet veto of random cone pairs (Mikko): veto the pair if a jet with
+// corrected pT > kJetVetoPt is within dR < kJetVetoDR of either cone axis.
+static const double kJetVetoPt = 15.0;
+static const double kJetVetoDR = 0.8;
 
 struct RandCone {   
     double diff_;
@@ -97,6 +101,10 @@ class NoiseTerm : public NoiseTree
       double GetPreScaleFactor();
       bool IsPFCHS(int itype); 
       bool IsPFCHSPV0(int itype, int vtxIdx);
+      void SetPuppiJetsForVeto();
+      bool IsNearPuppiJet(double eta, double phi);
+      void BookJetVetoHistos(int index, int i, const TString &npustr);
+      void FillJetVetoHistos(int ieta, int islot, const RandCone &rc, double jec1, double jec2, double w);
       void BookPFTypeHistos(int index, int i, const TString &npustr);
       void FillPFTypeHistos(int ieta, int islot, const RandCone &rc, double jec1, double jec2, double w);
 //      Double_t fJEC(Double_t *x, Double_t *p);
@@ -114,6 +122,8 @@ class NoiseTerm : public NoiseTree
       // v9: optional ntuple content (auto-disabled for older ntuples)
       bool hasVtx_;        // pf_vtxIdx present -> CHSPV0 mode
       int nMode_;          // number of active cone sum modes (kNModeV8 or kNMode)
+      bool hasJetPuppi_;   // jetpuppi_* present -> AK4 PUPPI jet veto histograms
+      std::vector<double> vetoJetEta_, vetoJetPhi_;   // AK4 PUPPI jets above kJetVetoPt in this event
       bool doPUCor;
       bool doPreSC;
       TString JetType_;
@@ -239,6 +249,24 @@ class NoiseTerm : public NoiseTree
       // Expected: types 1-5 only in class 0, types 0 and 6 only in classes 1/2.
       TH2D *h2_PFTypeVsVtx;
 
+      // ---- v9: AK4 PUPPI jet veto. Histograms without "JV" = before the veto (all pairs, unchanged);
+      // "JV" = after the veto (pairs with no jet pTcorr > kJetVetoPt within kJetVetoDR of either cone axis).
+      // h_JVCount: weighted cone pairs, bin 1 = all, bin 2 = kept after the veto.
+      TH1D *h_JVCount[20][9];
+      TH1D *h_Noise_Diff_JV[20][9];
+      TH1D *h_RC1_pt_JV[20][9];
+      TH1D *h_RC2_pt_JV[20][9];
+      TH1D *h_mu_JV[20][9];
+      // after the veto, per mode: dPT per group (+ ALL) and cone ET ALL with JEC, dPT and cone ET ALL without JEC
+      TH1D *h_dPT_grpJV[20][9][kNGrp + 1][kNMode];
+      TH1D *h_ET_JV[20][9][kNMode];
+      TH1D *h_dPT_noJEC_JV[20][9][kNMode];
+      TH1D *h_ET_noJEC_JV[20][9][kNMode];
+      // event level (top file): all AK4 PUPPI jets, and the number of veto jets per event
+      TH1D *h_JetPuppi_ptCorr;
+      TH1D *h_JetPuppi_jec;
+      TH1D *h_NVetoJets;
+
 };
 
 #endif
@@ -269,7 +297,10 @@ NoiseTerm::NoiseTerm(TTree *tree, int rndseed, string ConfName) : NoiseTree(tree
    // v9: optional branches of the 2026-style ntuples
    hasVtx_ = (fChain && fChain->GetBranch("pf_vtxIdx") != 0);
    nMode_  = hasVtx_ ? kNMode : kNModeV8;
-   printf("v9 options: pf_vtxIdx %s (CHSPV0 mode %s)\n", hasVtx_ ? "found" : "missing", hasVtx_ ? "on" : "off");
+   hasJetPuppi_ = (fChain && fChain->GetBranch("jetpuppi_pt") != 0 && fChain->GetBranch("jetpuppi_jec") != 0);
+   printf("v9 options: pf_vtxIdx %s (CHSPV0 mode %s), jetpuppi %s (AK4 PUPPI jet veto %s)\n",
+          hasVtx_ ? "found" : "missing", hasVtx_ ? "on" : "off",
+          hasJetPuppi_ ? "found" : "missing", hasJetPuppi_ ? "on" : "off");
    rand = new TRandom();
    rand->SetSeed(8728*rndseed);
    r1 =new TRandom1();
