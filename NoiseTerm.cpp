@@ -3,6 +3,7 @@
 #include <iostream>
 #include <sstream>
 #include <vector>
+#include <algorithm>
 #include <stdio.h>
 #include <stdlib.h>
 
@@ -85,6 +86,14 @@ void NoiseTerm::Loop()
       FillHisto(h_NPV[nidx],NPV_, evtWeight);
       FillHisto(h_Mu[8],mu, evtWeight);
       FillHisto(h_NPV[8],NPV_, evtWeight);
+      // v9: definition check of the CHS modes, unweighted PF counts per (pf_type, vertex class)
+      if (hasVtx_) {
+         const unsigned int npf = std::min(pf_type->size(), pf_vtxIdx->size());
+         for (unsigned int ipf = 0; ipf < npf; ++ipf) {
+            const int vi = pf_vtxIdx->at(ipf);
+            h2_PFTypeVsVtx->Fill(pf_type->at(ipf), (vi < 0) ? 0 : (vi == 0) ? 1 : 2);
+         }
+      }
       // JEC (L2Relative+L3Absolute(+L2L3Residual for DATA), no L1FastJet) and
       // the jet veto map are both applied via NoiseTermCorrections
       // (correctionlib) below, per-random-cone - see GetCorrectedJetPt()/
@@ -302,6 +311,10 @@ void NoiseTerm::DeclareDefHistos()
       h_PF_energy[i] = new TH1D(Form("h_PF_energy_%d",i+1), Form("Energy of PF (%s); Energy (GeV)", npustr.Data()), 10000, 0, 100);   h_PF_energy[i]->Sumw2();
 
    }
+   // v9: booked only when the input has the branch, so v8-style inputs give the v8 file content
+   if (hasVtx_) {
+      h2_PFTypeVsVtx = new TH2D("h2_PFTypeVsVtx", "PF candidates; pf_type; vertex class (0: pf_vtxIdx = -1, 1: = 0, 2: >= 1)", 8, -0.5, 7.5, 3, -0.5, 2.5);
+   }
 }
 void NoiseTerm::DeclareHistos(int index)
 {
@@ -390,14 +403,14 @@ void NoiseTerm::DeclareHistos(int index)
 }
 
 static const char* kGrpName[kNGrp + 1] = {"CH", "NH", "PH", "HFH", "HFE", "OTH", "ALL"};
-static const char* kMName[kNMode] = {"Puppi", "Raw", "CHS"};
+static const char* kMName[kNMode] = {"Puppi", "Raw", "CHS", "CHSPV0"};
 // first 4 = v7 pairs (same order, same names); v8 adds the 6 tracker x HF pairs
 static const int kPairA[kNPair] = {gCH, gCH, gNH, gHFH, gCH,  gCH,  gNH,  gNH,  gPH,  gPH};
 static const int kPairB[kNPair] = {gNH, gPH, gPH, gHFE, gHFH, gHFE, gHFH, gHFE, gHFH, gHFE};
 
 void NoiseTerm::BookPFTypeHistos(int index, int i, const TString &npustr)
 {
-   for (int m = 0; m < kNMode; ++m) {
+   for (int m = 0; m < nMode_; ++m) {
       for (int g = 0; g <= kNGrp; ++g) {
          h_dPT_grp[index][i][g][m] = new TH1D(Form("h_d%s_%s_%d", kMName[m], kGrpName[g], i+1),
             Form("dPT RC1-RC2 %s %s (%s); dPT", kMName[m], kGrpName[g], npustr.Data()), 1000, -50, 50);
@@ -462,13 +475,22 @@ void NoiseTerm::BookPFTypeHistos(int index, int i, const TString &npustr)
    h_DepthFracMean[index][i]->Sumw2();
 }
 
+// cone sums of mode m (0 PUPPI, 1 raw, 2 CHS, 3 CHSPV0)
+static void ModeSums(const RandCone &rc, int m, const double *&g1, const double *&g2, const double *&d1, const double *&d2)
+{
+   switch (m) {
+      case 0:  g1 = rc.gP1; g2 = rc.gP2; d1 = rc.dP1; d2 = rc.dP2; break;
+      case 1:  g1 = rc.gR1; g2 = rc.gR2; d1 = rc.dR1; d2 = rc.dR2; break;
+      case 2:  g1 = rc.gC1; g2 = rc.gC2; d1 = rc.dC1; d2 = rc.dC2; break;
+      default: g1 = rc.gV1; g2 = rc.gV2; d1 = rc.dV1; d2 = rc.dV2; break;
+   }
+}
+
 void NoiseTerm::FillPFTypeHistos(int ieta, int islot, const RandCone &rc, double jec1, double jec2, double w)
 {
-   for (int m = 0; m < kNMode; ++m) {
-      const double *g1 = (m == 0) ? rc.gP1 : (m == 1) ? rc.gR1 : rc.gC1;
-      const double *g2 = (m == 0) ? rc.gP2 : (m == 1) ? rc.gR2 : rc.gC2;
-      const double *d1 = (m == 0) ? rc.dP1 : (m == 1) ? rc.dR1 : rc.dC1;
-      const double *d2 = (m == 0) ? rc.dP2 : (m == 1) ? rc.dR2 : rc.dC2;
+   for (int m = 0; m < nMode_; ++m) {
+      const double *g1, *g2, *d1, *d2;
+      ModeSums(rc, m, g1, g2, d1, d2);
 
       // CHS uses the PUPPI L2L3 factor (no AK4PFchs JEC for 2025); h_*NoJEC* keep the uncorrected totals.
       double x1[kNGrp + 1], x2[kNGrp + 1];
@@ -583,6 +605,14 @@ lep : 6
 untrk : 7
 numFlavors : 8 
 */
+}
+// v9: PF+CHS as defined by Mikko: all PF with weight 1 except charged PF attached to a pileup vertex.
+// Charged PF attached to vertex 0 (pf_type 0 or 6 with pf_vtxIdx == 0) are kept in addition to the CHS types 1-5.
+bool NoiseTerm::IsPFCHSPV0(int itype, int vtxIdx)
+{
+   if (IsPFCHS(itype)) return true;
+   if (itype == 0 || itype == 6) return (vtxIdx == 0);
+   return false;
 }
 Double_t fJEC(Double_t *x, Double_t *p) {
 double ptuncorr = *x;
@@ -789,6 +819,7 @@ RandCone NoiseTerm::SetRandomCone(double upperEta, double lowerEta)
          }
          const bool isHadPF = (ptype == 0 || ptype == 1 || ptype == 2 || ptype == 4);
          const bool isCHSPF = IsPFCHS(ptype);
+         const bool isCHSPV0PF = hasVtx_ && i < pf_vtxIdx->size() && IsPFCHSPV0(ptype, pf_vtxIdx->at(i));
 
          bool tempInCone1 = false;
          bool tempInCone2 = false;
@@ -802,6 +833,7 @@ RandCone NoiseTerm::SetRandomCone(double upperEta, double lowerEta)
             acc.gP1[grp] += etPF * weight;  acc.gR1[grp] += etPF;
             for (int k = 0; k < kNDepth; ++k) { acc.dP1[k] += depET[k] * weight; acc.dR1[k] += depET[k]; }
             if (isCHSPF) { acc.gC1[grp] += etPF;  for (int k = 0; k < kNDepth; ++k) acc.dC1[k] += depET[k]; }
+            if (isCHSPV0PF) { acc.gV1[grp] += etPF;  for (int k = 0; k < kNDepth; ++k) acc.dV1[k] += depET[k]; }
             if (isHadPF) { acc.depFrac1 += depFracSum; acc.nHad1++; }
             total_weight1 += weight;
             num_rc1_pf++;
@@ -816,6 +848,7 @@ RandCone NoiseTerm::SetRandomCone(double upperEta, double lowerEta)
             acc.gP2[grp] += etPF * weight;  acc.gR2[grp] += etPF;
             for (int k = 0; k < kNDepth; ++k) { acc.dP2[k] += depET[k] * weight; acc.dR2[k] += depET[k]; }
             if (isCHSPF) { acc.gC2[grp] += etPF;  for (int k = 0; k < kNDepth; ++k) acc.dC2[k] += depET[k]; }
+            if (isCHSPV0PF) { acc.gV2[grp] += etPF;  for (int k = 0; k < kNDepth; ++k) acc.dV2[k] += depET[k]; }
             if (isHadPF) { acc.depFrac2 += depFracSum; acc.nHad2++; }
             total_weight2 += weight;
             num_rc2_pf++;

@@ -39,7 +39,13 @@ Double_t fJEC(Double_t *x, Double_t *p);
 enum PFGroup { gCH = 0, gNH, gPH, gHFH, gHFE, gOTH, kNGrp };
 static const int kNDepth = 7;      // HCAL depth 1..7
 static const int kNPair  = 10;     // 2D correlation pairs: (CH,NH) (CH,PH) (NH,PH) (HFH,HFE), v8: + tracker x HF (CH,NH,PH) x (HFH,HFE)
-static const int kNMode  = 3;      // cone sum mode: 0 = PUPPI-weighted, 1 = raw (all PF), 2 = CHS (PF types 1-5, weight 1)
+// cone sum mode: 0 = PUPPI-weighted, 1 = raw (all PF), 2 = CHS (PF types 1-5, weight 1),
+// v9: 3 = CHSPV0 (weight 1, drop only charged PF attached to a pileup vertex: keep pf_vtxIdx <= 0).
+// Mode 2 removes every vertex-attached charged PF; in the ntuple a charged PF with pf_vtxIdx == -1 is
+// pf_type 1 (chu), so mode 2 is the same as "keep charged only if pf_vtxIdx == -1".
+// Mode 3 needs the pf_vtxIdx branch and is booked/filled only when the input tree has it.
+static const int kNMode   = 4;
+static const int kNModeV8 = 3;     // modes available without pf_vtxIdx
 
 struct RandCone {   
     double diff_;
@@ -57,6 +63,8 @@ struct RandCone {
     double dP1[kNDepth] = {}, dP2[kNDepth] = {}, dR1[kNDepth] = {}, dR2[kNDepth] = {};
     // gC*/dC* = CHS sums (pf_et of PF types 1-5 with weight 1), same cone pair as the PUPPI one.
     double gC1[kNGrp] = {}, gC2[kNGrp] = {}, dC1[kNDepth] = {}, dC2[kNDepth] = {};
+    // v9: gV*/dV* = CHSPV0 sums (weight 1, all PF except charged PF with pf_vtxIdx >= 1).
+    double gV1[kNGrp] = {}, gV2[kNGrp] = {}, dV1[kNDepth] = {}, dV2[kNDepth] = {};
     double depFrac1 = 0, depFrac2 = 0;
     int nHad1 = 0, nHad2 = 0;
 };
@@ -88,6 +96,7 @@ class NoiseTerm : public NoiseTree
       bool Trigger();      
       double GetPreScaleFactor();
       bool IsPFCHS(int itype); 
+      bool IsPFCHSPV0(int itype, int vtxIdx);
       void BookPFTypeHistos(int index, int i, const TString &npustr);
       void FillPFTypeHistos(int ieta, int islot, const RandCone &rc, double jec1, double jec2, double w);
 //      Double_t fJEC(Double_t *x, Double_t *p);
@@ -102,6 +111,9 @@ class NoiseTerm : public NoiseTree
       TextReader *SSBConfReader;
       NoiseTermCorrections* corrections_; // JEC + jet veto map (correctionlib)
       bool isMC;
+      // v9: optional ntuple content (auto-disabled for older ntuples)
+      bool hasVtx_;        // pf_vtxIdx present -> CHSPV0 mode
+      int nMode_;          // number of active cone sum modes (kNModeV8 or kNMode)
       bool doPUCor;
       bool doPreSC;
       TString JetType_;
@@ -222,6 +234,11 @@ class NoiseTerm : public NoiseTree
       // mean over hadronic PF in the cone of sum_K pf_hcalDepthK/pf_energy (HCAL fraction of the candidate energy).
       TH1D *h_DepthFracMean[20][9];
 
+      // ---- v9: definition check of the CHS modes (top file). All PF, unweighted:
+      // x = pf_type 0..7, y = vertex class (0: pf_vtxIdx == -1, 1: == 0, 2: >= 1).
+      // Expected: types 1-5 only in class 0, types 0 and 6 only in classes 1/2.
+      TH2D *h2_PFTypeVsVtx;
+
 };
 
 #endif
@@ -249,6 +266,10 @@ NoiseTerm::NoiseTerm(TTree *tree, int rndseed, string ConfName) : NoiseTree(tree
       printf("ERROR: Can't find any input tree.\n");
    }
    Init(tree);
+   // v9: optional branches of the 2026-style ntuples
+   hasVtx_ = (fChain && fChain->GetBranch("pf_vtxIdx") != 0);
+   nMode_  = hasVtx_ ? kNMode : kNModeV8;
+   printf("v9 options: pf_vtxIdx %s (CHSPV0 mode %s)\n", hasVtx_ ? "found" : "missing", hasVtx_ ? "on" : "off");
    rand = new TRandom();
    rand->SetSeed(8728*rndseed);
    r1 =new TRandom1();
