@@ -23,7 +23,7 @@ from concurrent.futures import ThreadPoolExecutor, as_completed
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from submit_jobs import ENTRIES, DEFAULT_TAG, DEFAULT_SE_HOST, DEFAULT_SE_BASE  # noqa: E402
+from submit_jobs import entries_for, se_base_for, DEFAULT_TAG, DEFAULT_SE_HOST, DEFAULT_SE_BASE  # noqa: E402
 
 
 def xrd_ls(host, path):
@@ -129,19 +129,20 @@ def main():
     ap.add_argument("--study", default=DEFAULT_TAG)
     ap.add_argument("--samples", nargs="+", default=["all"], help="all | data | mc | pu | KEY ...")
     ap.add_argument("--se-host", default=os.environ.get("SE_HOST", DEFAULT_SE_HOST))
-    ap.add_argument("--se-base", default=os.environ.get("SE_BASE", DEFAULT_SE_BASE))
+    ap.add_argument("--se-base", default=os.environ.get("SE_BASE"), help="default: per year, see submit_jobs.se_base_for()")
     ap.add_argument("--jobs", type=int, default=6, help="parallel hadd processes")
     ap.add_argument("--tmpdir", default=os.environ.get("TMPDIR", "/tmp"), help="local scratch for merged files")
     ap.add_argument("--overwrite", action="store_true", help="redo merges whose output already exists")
     ap.add_argument("--dry-run", action="store_true", help="only list what would be merged")
     ap.add_argument("--condor", action="store_true", help="submit one Condor job per output file instead of merging here")
     args = ap.parse_args()
+    args.se_base = args.se_base or se_base_for(args.study)
 
     if not args.dry_run and not args.condor and shutil.which("hadd") is None:
         sys.exit("hadd not found: run cmsenv first")
 
     tasks = []
-    for key, group, cfgrel, samples in ENTRIES:
+    for key, group, cfgrel, samples in entries_for(args.study):
         if not any(s in ("all", key, group) for s in args.samples):
             continue
         cfgdir = os.path.dirname(cfgrel)

@@ -27,7 +27,7 @@ DEFAULT_SE_BASE = "/store/user/sha/JERNoiseStudy/Run3/2025/NoiseTerm"
 
 # KEY, GROUP, config path (relative to configs/<TAG>/), input samples
 # Keep in sync with run_noiseterm_run3_2025_puppi.sh
-ENTRIES = [
+ENTRIES_2025 = [
     ("C",      "data", "Central/Data_ZeroBias_Run2025C.config",  ["Data_ZeroBias_Run2025Cv1", "Data_ZeroBias_Run2025Cv2"]),
     ("Dv1",    "data", "Central/Data_ZeroBias_Run2025Dv1.config", ["Data_ZeroBias_Run2025Dv1"]),
     ("Ev1",    "data", "Central/Data_ZeroBias_Run2025Ev1.config", ["Data_ZeroBias_Run2025Ev1"]),
@@ -40,6 +40,33 @@ ENTRIES = [
     ("PURunF", "pu",   "PURunF/Central/SingleNeutrino_Flat2025.config", ["SingleNeutrino_Flat2025"]),
     ("PURunG", "pu",   "PURunG/Central/SingleNeutrino_Flat2025.config", ["SingleNeutrino_Flat2025"]),
 ]
+
+# 2026 test samples (v9): low-PU ZeroBias 2026C and low-PU SingleNeutrino MC.
+# No 2026 PU profile and no PU-closure variants yet.
+ENTRIES_2026 = [
+    ("C26",    "data", "Central/Data_ZeroBias_Run2026C.config",    ["Data_ZeroBias_Run2026C"]),
+    ("MC26",   "mc",   "MC/Central/SingleNeutrino_LowPU2026.config", ["SingleNeutrino_LowPU2026"]),
+]
+
+ENTRIES_BY_YEAR = {"2025": ENTRIES_2025, "2026": ENTRIES_2026}
+ENTRIES = ENTRIES_2025   # backward compatible default
+
+
+def year_of(study):
+    """Data-taking year of a study tag (Run3_<year>_...), default 2025."""
+    for year in ENTRIES_BY_YEAR:
+        if f"_{year}_" in f"_{study}_":
+            return year
+    return "2025"
+
+
+def entries_for(study):
+    return ENTRIES_BY_YEAR[year_of(study)]
+
+
+def se_base_for(study):
+    """SE base of a study: .../Run3/<year>/NoiseTerm (SE_BASE env or --se-base override it)."""
+    return DEFAULT_SE_BASE.replace("/2025/", f"/{year_of(study)}/")
 
 
 def list_sort_key(p):
@@ -104,12 +131,14 @@ def main():
     ap.add_argument("--samples", nargs="+", default=["all"], help="all | data | mc | pu | KEY ...")
     ap.add_argument("--bad-jobs", help="resubmit lines (KEY|SAMPLE|LISTPATH) from check_jobs.py --write-bad")
     ap.add_argument("--se-host", default=os.environ.get("SE_HOST", DEFAULT_SE_HOST))
-    ap.add_argument("--se-base", default=os.environ.get("SE_BASE", DEFAULT_SE_BASE))
+    ap.add_argument("--se-base", default=os.environ.get("SE_BASE"), help="default: per year, see se_base_for()")
     ap.add_argument("--test", action="store_true", help="first list of each sample only")
     ap.add_argument("--dry-run", action="store_true", help="build tarball and JDL, do not submit")
     args = ap.parse_args()
+    args.se_base = args.se_base or se_base_for(args.study)
+    entries = entries_for(args.study)
 
-    by_key = {e[0]: e for e in ENTRIES}
+    by_key = {e[0]: e for e in entries}
     todo = {}   # (key, sample) -> [list paths]
 
     if args.bad_jobs:
@@ -123,7 +152,7 @@ def main():
         if not args.input_base:
             ap.error("--input-base is required (or use --bad-jobs)")
         base = Path(args.input_base)
-        for key, group, cfgrel, samples in ENTRIES:
+        for key, group, cfgrel, samples in entries:
             if not any(s in ("all", key, group) for s in args.samples):
                 continue
             for sample in samples:

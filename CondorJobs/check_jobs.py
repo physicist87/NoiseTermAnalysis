@@ -16,7 +16,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from submit_jobs import ENTRIES, DEFAULT_TAG, DEFAULT_SE_HOST, DEFAULT_SE_BASE, list_sort_key  # noqa: E402
+from submit_jobs import entries_for, se_base_for, DEFAULT_TAG, DEFAULT_SE_HOST, DEFAULT_SE_BASE, list_sort_key  # noqa: E402
 
 
 def xrd_ls(host, path):
@@ -81,20 +81,21 @@ def main():
     ap.add_argument("--input-base", required=True)
     ap.add_argument("--samples", nargs="+", default=["all"], help="all | data | mc | pu | KEY ...")
     ap.add_argument("--se-host", default=os.environ.get("SE_HOST", DEFAULT_SE_HOST))
-    ap.add_argument("--se-base", default=os.environ.get("SE_BASE", DEFAULT_SE_BASE))
+    ap.add_argument("--se-base", default=os.environ.get("SE_BASE"), help="default: per year, see submit_jobs.se_base_for()")
     ap.add_argument("--skip-queued", action="store_true", help="do not report lists that are still in the condor queue")
     ap.add_argument("--write-bad", help="write KEY|SAMPLE|LISTPATH lines for submit_jobs.py --bad-jobs")
     ap.add_argument("--empty-size", type=int, default=100000,
                     help="lists whose input files are all smaller than this (bytes) count as empty input, not as failures")
     ap.add_argument("--show", type=int, default=10, help="max bad list names printed per sample")
     args = ap.parse_args()
+    args.se_base = args.se_base or se_base_for(args.study)
 
     queued = queued_set() if args.skip_queued else set()
     base = Path(args.input_base)
     bad_lines, tot_exp, tot_ok, tot_empty = [], 0, 0, 0
 
     print(f"{'key':8s} {'sample':28s} {'expected':>8s} {'complete':>8s} {'missing':>7s} {'partial':>7s} {'queued':>6s} {'empty':>6s}")
-    for key, group, cfgrel, samples in ENTRIES:
+    for key, group, cfgrel, samples in entries_for(args.study):
         if not any(s in ("all", key, group) for s in args.samples):
             continue
         cfgdir = os.path.dirname(cfgrel)

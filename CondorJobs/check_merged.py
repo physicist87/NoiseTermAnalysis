@@ -20,7 +20,7 @@ from multiprocessing import Pool
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-from submit_jobs import ENTRIES, DEFAULT_TAG, DEFAULT_SE_HOST, DEFAULT_SE_BASE  # noqa: E402
+from submit_jobs import entries_for, se_base_for, DEFAULT_TAG, DEFAULT_SE_HOST, DEFAULT_SE_BASE  # noqa: E402
 from run_hadd import collect_inputs  # noqa: E402
 
 
@@ -63,7 +63,7 @@ def submit_condor(args):
     queue = sub_dir / f"{label}.queue"
     n = 0
     with open(queue, "w") as q:
-        for key, group, cfgrel, samples in ENTRIES:
+        for key, group, cfgrel, samples in entries_for(args.study):
             if not any(s in ("all", key, group) for s in args.samples):
                 continue
             subs = args.subs
@@ -107,19 +107,20 @@ def main():
     ap.add_argument("--samples", nargs="+", default=["C"])
     ap.add_argument("--subs", nargs="+", default=["top", "EtaBin_0_0.261"], help="'top' or EtaBin_* dir names")
     ap.add_argument("--se-host", default=os.environ.get("SE_HOST", DEFAULT_SE_HOST))
-    ap.add_argument("--se-base", default=os.environ.get("SE_BASE", DEFAULT_SE_BASE))
+    ap.add_argument("--se-base", default=os.environ.get("SE_BASE"), help="default: per year, see submit_jobs.se_base_for()")
     ap.add_argument("--jobs", type=int, default=6)
     ap.add_argument("--condor", action="store_true", help="submit one Condor job per (key, sub) instead of checking here")
     ap.add_argument("--dry-run", action="store_true", help="with --condor: write the JDL, do not submit")
     ap.add_argument("--local", action="store_true", help=argparse.SUPPRESS)  # set by the Condor worker
     args = ap.parse_args()
+    args.se_base = args.se_base or se_base_for(args.study)
     if args.condor:
         return submit_condor(args)
     if args.subs == ["all"]:
         sys.exit("--subs all is only for --condor")
 
     nfail = 0
-    for key, group, cfgrel, samples in ENTRIES:
+    for key, group, cfgrel, samples in entries_for(args.study):
         if not any(s in ("all", key, group) for s in args.samples):
             continue
         cfgdir = os.path.dirname(cfgrel)
