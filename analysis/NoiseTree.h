@@ -55,6 +55,15 @@ public :
    vector<float>   *pf_hcalDepth5;
    vector<float>   *pf_hcalDepth6;
    vector<float>   *pf_hcalDepth7;
+   // v9: optional branches of the 2026-style ntuples (absent in older ntuples)
+   vector<int>     *pf_vtxIdx;      // index of the vertex holding the charged PF track, -1 = none or neutral
+   vector<float>   *pf_dzPV0;       // charged PF track dz to vertex 0, -999 = neutral or no track
+   Int_t           nJetsPuppi;
+   vector<float>   *jetpuppi_eta;
+   vector<float>   *jetpuppi_phi;
+   vector<float>   *jetpuppi_pt;    // raw pT
+   vector<float>   *jetpuppi_area;
+   vector<float>   *jetpuppi_jec;   // L2L3 (+ residual for data) factor, -1 = not available
    Float_t         mu;
    Float_t         muWeight;
    Float_t         rho;
@@ -248,6 +257,14 @@ public :
    TBranch        *b_pf_hcalDepth5;   //!
    TBranch        *b_pf_hcalDepth6;   //!
    TBranch        *b_pf_hcalDepth7;   //!
+   TBranch        *b_pf_vtxIdx;   //!
+   TBranch        *b_pf_dzPV0;   //!
+   TBranch        *b_nJetsPuppi;   //!
+   TBranch        *b_jetpuppi_eta;   //!
+   TBranch        *b_jetpuppi_phi;   //!
+   TBranch        *b_jetpuppi_pt;   //!
+   TBranch        *b_jetpuppi_area;   //!
+   TBranch        *b_jetpuppi_jec;   //!
    TBranch        *b_mu;   //!
    TBranch        *b_muWeight;   //!
    TBranch        *b_rho;   //!
@@ -502,6 +519,14 @@ void NoiseTree::Init(TTree *tree)
    pf_hcalDepth5 = 0;
    pf_hcalDepth6 = 0;
    pf_hcalDepth7 = 0;
+   pf_vtxIdx = 0;
+   pf_dzPV0 = 0;
+   nJetsPuppi = 0;
+   jetpuppi_eta = 0;
+   jetpuppi_phi = 0;
+   jetpuppi_pt = 0;
+   jetpuppi_area = 0;
+   jetpuppi_jec = 0;
    jet_eta = 0;
    jet_phi = 0;
    jet_pt = 0;
@@ -663,6 +688,20 @@ void NoiseTree::Init(TTree *tree)
    fChain->SetBranchAddress("pf_hcalDepth5", &pf_hcalDepth5, &b_pf_hcalDepth5);
    fChain->SetBranchAddress("pf_hcalDepth6", &pf_hcalDepth6, &b_pf_hcalDepth6);
    fChain->SetBranchAddress("pf_hcalDepth7", &pf_hcalDepth7, &b_pf_hcalDepth7);
+   // v9: vertex index / dz of charged PF and AK4 PUPPI jets exist only in the 2026-style ntuples.
+   // Guard on branch existence (same as run/weight below); NoiseTerm turns the related histograms off when missing.
+   b_pf_vtxIdx = b_pf_dzPV0 = nullptr;
+   if (tree->GetBranch("pf_vtxIdx")) fChain->SetBranchAddress("pf_vtxIdx", &pf_vtxIdx, &b_pf_vtxIdx);
+   if (tree->GetBranch("pf_dzPV0"))  fChain->SetBranchAddress("pf_dzPV0", &pf_dzPV0, &b_pf_dzPV0);
+   b_nJetsPuppi = b_jetpuppi_eta = b_jetpuppi_phi = b_jetpuppi_pt = b_jetpuppi_area = b_jetpuppi_jec = nullptr;
+   if (tree->GetBranch("jetpuppi_pt")) {
+      fChain->SetBranchAddress("nJetsPuppi", &nJetsPuppi, &b_nJetsPuppi);
+      fChain->SetBranchAddress("jetpuppi_eta", &jetpuppi_eta, &b_jetpuppi_eta);
+      fChain->SetBranchAddress("jetpuppi_phi", &jetpuppi_phi, &b_jetpuppi_phi);
+      fChain->SetBranchAddress("jetpuppi_pt", &jetpuppi_pt, &b_jetpuppi_pt);
+      fChain->SetBranchAddress("jetpuppi_area", &jetpuppi_area, &b_jetpuppi_area);
+      fChain->SetBranchAddress("jetpuppi_jec", &jetpuppi_jec, &b_jetpuppi_jec);
+   }
    fChain->SetBranchAddress("mu", &mu, &b_mu);
    fChain->SetBranchAddress("muWeight", &muWeight, &b_muWeight);
    fChain->SetBranchAddress("rho", &rho, &b_rho);
