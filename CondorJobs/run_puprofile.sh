@@ -4,6 +4,8 @@
 # The output ROOT file is returned to the submit node by Condor file transfer.
 
 OUTROOT="$1"; TRIG="$2"; shift 2
+# "none" = MC: no trigger selection, no prescale weight
+[ "${TRIG}" = "none" ] && TRIG=""
 
 export XRD_REQUESTTIMEOUT=300
 export XRD_STREAMTIMEOUT=300

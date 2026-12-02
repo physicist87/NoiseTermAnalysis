@@ -1,7 +1,9 @@
 #!/usr/bin/env python3
-"""Submit PUProfile (prescale-weighted data mu profile) to HTCondor.
+"""Submit PUProfile (prescale-weighted data mu profile, or MC mu profile) to HTCondor.
 
-The data samples and input lists are those of submit_jobs.py (ENTRIES, group "data").
+The samples and input lists are those of submit_jobs.py for the given --study (entries_for()).
+Data (group "data"): events passing --trigger, mu weighted by the prescale -> DataMuPS_<config stem>.root.
+MC (KEYs of group "mc"): all events, weight 1 -> PileupMC_<sample>.root (one per MC sample).
 Each job runs PUProfile on --lists-per-job input lists; the small output ROOT file
 comes back by Condor file transfer to CondorJobs/puprofile/<tag>/<KEY>/.
 Merge afterwards with --merge (hadd per KEY, Cv1+Cv2 and Fv1+Fv2 together) into
@@ -12,13 +14,15 @@ Examples:
   python3 CondorJobs/submit_puprofile.py --input-base $INPUT --samples C --test
   python3 CondorJobs/submit_puprofile.py --input-base $INPUT
   python3 CondorJobs/submit_puprofile.py --merge
+  python3 CondorJobs/submit_puprofile.py --study Run3_2026_PUPPI_v9 --tag PU2026_v1 --input-base $INPUT26 --samples data mc
+  python3 CondorJobs/submit_puprofile.py --study Run3_2026_PUPPI_v9 --tag PU2026_v1 --samples data mc --merge
 """
 import argparse
 import subprocess
 import sys
 from pathlib import Path
 
-from submit_jobs import ENTRIES, PKG_DIR, PKG_NAME, CONDOR_DIR, list_sort_key
+from submit_jobs import entries_for, DEFAULT_TAG as DEFAULT_STUDY, PKG_DIR, PKG_NAME, CONDOR_DIR, list_sort_key
 
 RUN_SCRIPT = CONDOR_DIR / "run_puprofile.sh"
 TARBALL = CONDOR_DIR / "PUProfile.tar.gz"
@@ -33,15 +37,18 @@ def build_tarball():
     print(f"[tarball] {TARBALL} ({TARBALL.stat().st_size / 1e3:.1f} kB)")
 
 
-def out_stem(cfgrel):
-    return "DataMuPS_" + Path(cfgrel).stem
+def out_stem(group, cfgrel, samples):
+    if group == "data":
+        return "DataMuPS_" + Path(cfgrel).stem
+    return "PileupMC_" + samples[0]
 
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--tag", default=DEFAULT_TAG, help="output sub-directory name")
+    ap.add_argument("--study", default=DEFAULT_STUDY, help="study tag whose sample table is used (Run3_<year>_...)")
     ap.add_argument("--input-base", help="InputList dir containing <sample>/<sample>_N.list")
-    ap.add_argument("--samples", nargs="+", default=["data"], help="data | KEY ... (data keys only)")
+    ap.add_argument("--samples", nargs="+", default=["data"], help="data | mc | KEY ...")
     ap.add_argument("--trigger", default="HLT_ZeroBias")
     ap.add_argument("--lists-per-job", type=int, default=10)
     ap.add_argument("--test", action="store_true", help="one job per sample")
@@ -50,12 +57,14 @@ def main():
     args = ap.parse_args()
 
     top = CONDOR_DIR / "puprofile" / args.tag
-    entries = [e for e in ENTRIES if e[1] == "data" and any(s in ("data", e[0]) for s in args.samples)]
+    # data keys and MC keys (group "mc"); the PU-closure keys (group "pu") reuse the MC samples
+    entries = [e for e in entries_for(args.study)
+               if e[1] in ("data", "mc") and any(s in (e[1], e[0]) for s in args.samples)]
 
     if args.merge:
-        for key, _, cfgrel, _ in entries:
+        for key, group, cfgrel, samples in entries:
             parts = sorted((top / key).glob("*.root"))
-            target = top / f"{out_stem(cfgrel)}.root"
+            target = top / f"{out_stem(group, cfgrel, samples)}.root"
             print(f"[{key}] {len(parts)} file(s) -> {target}")
             if parts:
                 subprocess.run(["hadd", "-f", str(target)] + [str(p) for p in parts], check=True,
@@ -67,7 +76,9 @@ def main():
     base = Path(args.input_base)
     build_tarball()
     njobs = 0
-    for key, _, cfgrel, samples in entries:
+    for key, group, cfgrel, samples in entries:
+        # MC: no trigger selection and weight 1 ("none" is turned into an empty argument by run_puprofile.sh)
+        trig = args.trigger if group == "data" else "none"
         (top / key).mkdir(parents=True, exist_ok=True)
         log_dir = CONDOR_DIR / "condorLog" / "PUProfile" / args.tag / key
         sub_dir = CONDOR_DIR / "condorSubmit" / "PUProfile" / args.tag
@@ -89,7 +100,7 @@ def main():
                     lp = sub_dir / key / f"{sample}_{i}.list"
                     lp.parent.mkdir(parents=True, exist_ok=True)
                     lp.write_text("".join(c.read_text() if c.read_text().endswith("\n") else c.read_text() + "\n" for c in ch))
-                    out = f"{out_stem(cfgrel)}_{sample}_{i}.root"
+                    out = f"{out_stem(group, cfgrel, samples)}_{sample}_{i}.root"
                     q.write(f"{sample}_{i} {out} {lp} {lp.name}\n")
                     n += 1
         jdl = sub_dir / f"{key}.jdl"
@@ -97,7 +108,7 @@ def main():
             f.write(
                 "Universe   = vanilla\n"
                 f"Executable = {RUN_SCRIPT}\n"
-                f"Arguments  = \"$(OutName) {args.trigger} $(ListName)\"\n"
+                f"Arguments  = \"$(OutName) {trig} $(ListName)\"\n"
                 "getenv     = False\n"
                 "use_x509userproxy      = true\n"
                 "should_transfer_files   = YES\n"

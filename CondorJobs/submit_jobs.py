@@ -41,11 +41,15 @@ ENTRIES_2025 = [
     ("PURunG", "pu",   "PURunG/Central/SingleNeutrino_Flat2025.config", ["SingleNeutrino_Flat2025"]),
 ]
 
-# 2026 test samples (v9): low-PU ZeroBias 2026C and low-PU SingleNeutrino MC.
-# No 2026 PU profile and no PU-closure variants yet.
+# 2026 samples (v9). A KEY whose config file does not exist yet is skipped by submit_jobs.py,
+# so entries can be listed before their PU configs are made (PUProfile only needs the samples).
 ENTRIES_2026 = [
-    ("C26",    "data", "Central/Data_ZeroBias_Run2026C.config",    ["Data_ZeroBias_Run2026C"]),
-    ("MC26",   "mc",   "MC/Central/SingleNeutrino_LowPU2026.config", ["SingleNeutrino_LowPU2026"]),
+    ("B26",      "data", "Central/Data_ZeroBias_Run2026B.config",        ["Data_ZeroBias_Run2026B"]),
+    ("C26",      "data", "Central/Data_ZeroBias_Run2026C.config",        ["Data_ZeroBias_Run2026C"]),
+    ("D26",      "data", "Central/Data_ZeroBias_Run2026D.config",        ["Data_ZeroBias_Run2026D"]),
+    ("MC26",     "mc",   "MC/Central/SingleNeutrino_LowPU2026.config",   ["SingleNeutrino_LowPU2026"]),
+    ("MC26Flat", "mc",   "MC/Central/SingleNeutrino_Flat2026.config",    ["SingleNeutrino_Flat2026"]),
+    ("MC26Nom",  "mc",   "MC/Central/SingleNeutrino_Nominal2026.config", ["SingleNeutrino_Nominal2026"]),
 ]
 
 ENTRIES_BY_YEAR = {"2025": ENTRIES_2025, "2026": ENTRIES_2026}
