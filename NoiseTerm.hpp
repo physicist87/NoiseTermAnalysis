@@ -261,6 +261,8 @@ class NoiseTerm : public NoiseTree
       TH1D *h_dPT_grpJV[20][9][kNGrp + 1][kNMode];
       TH1D *h_ET_JV[20][9][kNMode];
       TH1D *h_dPT_noJEC_JV[20][9][kNMode];
+      // after the veto, per mode and group: dPT without JEC (PF+CHS has no own JEC)
+      TH1D *h_dPT_grpNoJEC_JV[20][9][kNGrp][kNMode];
       TH1D *h_ET_noJEC_JV[20][9][kNMode];
       // event level (top file): all AK4 PUPPI jets, and the number of veto jets per event
       TH1D *h_JetPuppi_ptCorr;

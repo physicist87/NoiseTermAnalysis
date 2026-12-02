@@ -598,6 +598,11 @@ void NoiseTerm::BookJetVetoHistos(int index, int i, const TString &npustr)
       h_dPT_noJEC_JV[index][i][m] = new TH1D(Form("h_dNoJEC%sJV_ALL_%d", kMName[m], i+1),
          Form("dPT RC1-RC2 %s ALL, no JEC, after jet veto (%s); dPT", kMName[m], npustr.Data()), 1000, -50, 50);
       h_dPT_noJEC_JV[index][i][m]->Sumw2();
+      for (int g = 0; g < kNGrp; ++g) {
+         h_dPT_grpNoJEC_JV[index][i][g][m] = new TH1D(Form("h_dNoJEC%sJV_%s_%d", kMName[m], kGrpName[g], i+1),
+            Form("dPT RC1-RC2 %s %s, no JEC, after jet veto (%s); dPT", kMName[m], kGrpName[g], npustr.Data()), 1000, -50, 50);
+         h_dPT_grpNoJEC_JV[index][i][g][m]->Sumw2();
+      }
       h_ET_noJEC_JV[index][i][m] = new TH1D(Form("h_ETNoJEC%sJV_ALL_%d", kMName[m], i+1),
          Form("cone ET %s ALL, no JEC, after jet veto (%s); ET", kMName[m], npustr.Data()), 500, 0, 50);
       h_ET_noJEC_JV[index][i][m]->Sumw2();
@@ -613,6 +618,7 @@ void NoiseTerm::FillJetVetoHistos(int ieta, int islot, const RandCone &rc, doubl
       for (int g = 0; g < kNGrp; ++g) {
          const double x1 = g1[g] * jec1, x2 = g2[g] * jec2;
          FillHisto(h_dPT_grpJV[ieta][islot][g][m], x1 - x2, w);
+         FillHisto(h_dPT_grpNoJEC_JV[ieta][islot][g][m], g1[g] - g2[g], w);
          s1 += x1;  s2 += x2;
          u1 += g1[g];  u2 += g2[g];
       }
