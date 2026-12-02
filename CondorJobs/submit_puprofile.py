@@ -3,7 +3,7 @@
 
 The samples and input lists are those of submit_jobs.py for the given --study (entries_for()).
 Data (group "data"): events passing --trigger, mu weighted by the prescale -> DataMuPS_<config stem>.root.
-MC (KEYs of group "mc"): all events, weight 1 -> PileupMC_<sample>.root (one per MC sample).
+MC (all MC samples of groups "mc" and "pu", each once): all events, weight 1 -> PileupMC_<sample>.root.
 Each job runs PUProfile on --lists-per-job input lists; the small output ROOT file
 comes back by Condor file transfer to CondorJobs/puprofile/<tag>/<KEY>/.
 Merge afterwards with --merge (hadd per KEY, Cv1+Cv2 and Fv1+Fv2 together) into
@@ -57,9 +57,17 @@ def main():
     args = ap.parse_args()
 
     top = CONDOR_DIR / "puprofile" / args.tag
-    # data keys and MC keys (group "mc"); the PU-closure keys (group "pu") reuse the MC samples
+    # data: one entry per data KEY. MC: one entry per MC sample (several KEYs share a sample),
+    # with the sample name as KEY; selected by "mc" or by the sample name.
     entries = [e for e in entries_for(args.study)
-               if e[1] in ("data", "mc") and any(s in (e[1], e[0]) for s in args.samples)]
+               if e[1] == "data" and any(s in ("data", e[0]) for s in args.samples)]
+    mc_samples = []
+    for e in entries_for(args.study):
+        if e[1] in ("mc", "pu"):
+            for smp in e[3]:
+                if smp not in mc_samples:
+                    mc_samples.append(smp)
+    entries += [(smp, "mc", None, [smp]) for smp in mc_samples if any(s in ("mc", smp) for s in args.samples)]
 
     if args.merge:
         for key, group, cfgrel, samples in entries:
