@@ -41,6 +41,7 @@
 #include <TFile.h>
 #include <TH1D.h>
 #include <TString.h>
+#include <TSystem.h>
 #include <vector>
 
 using namespace std;
@@ -72,16 +73,38 @@ int main(int argc, char **argv)
    // Same tree name as NoiseTerm.cpp / main_noiseterm.cpp (analysis/NoiseTree.h).
    TChain *ch = new TChain("pf/T");
 
+   // Every input file must open (with retries); a missing file would silently bias the profile.
    string line;
    int nFiles = 0;
+   int nOpenFail = 0;
    while (getline(listFile, line))
    {
       if (line.empty()) { continue; }
+      bool ok = false;
+      for (int attempt = 1; attempt <= 3 && !ok; ++attempt)
+      {
+         TFile *ftest = TFile::Open(line.c_str());
+         ok = (ftest && !ftest->IsZombie() && ftest->Get("pf/T"));
+         if (ftest) { ftest->Close(); delete ftest; }
+         if (!ok && attempt < 3) gSystem->Sleep(30000);
+      }
+      if (!ok)
+      {
+         cout << "FAILED_OPEN: " << line << endl;
+         nOpenFail++;
+         continue;
+      }
       ch->Add(line.c_str());
       nFiles++;
       cout << "Added: " << line << endl;
    }
    listFile.close();
+
+   if (nOpenFail > 0)
+   {
+      cout << "ERROR: " << nOpenFail << " input file(s) could not be opened, no output written." << endl;
+      return 4;
+   }
 
    cout << "Total files added: " << nFiles << endl;
 
@@ -133,12 +156,21 @@ int main(int argc, char **argv)
    Long64_t nPass = 0;
    for (Long64_t i = 0; i < nEntries; ++i)
    {
-      ch->GetEntry(i);
+      if (ch->GetEntry(i) <= 0)
+      {
+         cout << "ERROR: read failure at entry " << i << ", no output written." << endl;
+         return 5;
+      }
       if (i % 1000000 == 0) cout << "Event " << i << endl;
       if (!usePS) { h_pileup->Fill(mu); continue; }
       // trigger pass and prescale: as NoiseTerm::Trigger() and NoiseTerm::GetPreScaleFactor()
       bool pass = false;
       double prescale = 1.;
+      if (!trigger_name || !trigger_pass || !trigger_error || !trigger_run || !trigger_prescale)
+      {
+         cout << "ERROR: trigger branches not loaded at entry " << i << ", no output written." << endl;
+         return 6;
+      }
       for (size_t t = 0; t < trigger_name->size(); ++t)
       {
          if (!TString(trigger_name->at(t)).Contains(trigName.c_str())) continue;
